@@ -2,18 +2,18 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f5ef;color:#123d34;font:16px/1.5 system-ui}main{max-width:1040px;margin:auto;padding:24px 18px}header,aside{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}header{font-size:23px;font-weight:800;margin-bottom:24px}small,label{font-size:12px;letter-spacing:.08em;font-weight:700}section{background:linear-gradient(110deg,#073d35,#145941);position:relative;overflow:hidden;border-radius:24px;color:white;padding:clamp(22px,5vw,50px)}svg{position:absolute;right:-68px;top:-35px;transform:rotate(-15deg);opacity:.18;width:420px;pointer-events:none}form{position:relative}h1{font-size:clamp(32px,5vw,56px);line-height:1.06;letter-spacing:-.05em;margin:14px 0}section small{color:#cdf980}label{display:block;margin-top:25px}button,input{padding:14px 16px;border:none;border-radius:10px;font:inherit;margin:5px 0}button{background:#d3fb83;font-weight:750;cursor:pointer;color:#093f30}button:disabled{opacity:.7}input{max-width:100%}#note{margin:16px 0 0;color:#e1f1e9;font-size:14px}#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}article{background:white;padding:21px;border-radius:18px;border:1px solid #dbe4da;overflow-wrap:anywhere}h2{letter-spacing:-.04em}h3{font-size:21px;line-height:1.3}b{display:block;background:#edf8dc;padding:11px;border-radius:10px}a{color:#14705d}footer,aside,article p{font-size:14px;color:#45645b}footer{padding-top:22px}aside button{font-size:13px;background:white}#error{color:#983f18} @media(max-width:760px){#cards{grid-template-columns:1fr}input,form button{width:100%}svg{opacity:.1}}
 details{margin:14px 0;background:white;padding:12px;border-radius:12px;font-size:14px}summary{cursor:pointer;font-weight:bold}article details{padding:0}#strict{width:auto}#range{margin:10px 0}article{min-width:0}article small{letter-spacing:0}details a{display:block}label{letter-spacing:0}</style>
-<main><header><span>◒ Pairform</span><small>FOOTBALL / CLAUDE</small></header>
+<main><header><span>◒ Pairform</span><small>CLAUDE · V2.1</small></header>
 <section><svg viewBox="0 0 300 400" fill="none" stroke="#dafa89" stroke-width="2"><path d="M1 1h298v398H1zM1 200h298M60 1v70h180V1M60 399v-70h180v70M110 1v22h80V1M110 399v-22h80v22"/><circle cx="150" cy="200" r="44"/></svg>
 <form><small>LIVE WEB SEARCH · NEXT 24 HOURS</small><h1>Three match predictions</h1>Ulaanbaatar time · A fresh search on every request
 <label for="pw">APP PASSWORD</label><input id="pw" type="password" autocomplete="current-password" required placeholder="Pairform password"> <button id="run">Request 3 predictions ↗</button>
-<label><input type="checkbox" id="strict"> Strict · Require 15 matches with last 10, xG and 2+ markets each</label><div id="note" role="status">Uses paid Claude API credits only when you request predictions.</div></form></section>
+<label for="mode">SEARCH MODE</label><select style="max-width:100%;padding:10px;border-radius:8px;font-size:15px" id="mode"><option value="quick">Quick · 3 fixtures, lighter analysis</option><option value="full">Full · target 15–18 fixtures</option><option value="strict">Strict · require 15 with last 10, xG and 2+ markets</option></select><div id="note" role="status">Uses paid Claude API credits only when you request predictions.</div></form></section>
 <div id="error" role="alert"></div><aside><h2 id="heading">No search yet</h2><button id="clear" hidden>Clear saved results</button></aside><div id="range"></div><div id="cards"></div>
 <footer>Virtual forecasts only · Regulation time plus stoppage · Check linked fixtures and prices. Predictions can be wrong. Last successful search saved on this browser only.</footer></main>
 <script>
 const $=id=>document.getElementById(id),key='pairform.latest.v2'
 const time=t=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Ulaanbaatar',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(t))
 function show(d){
- $('cards').replaceChildren();$('heading').textContent='Last search · '+d.picks.length+' of 3';$('clear').hidden=false
+ $('cards').replaceChildren();$('heading').textContent=(d.mode||'Last search')+' · '+d.picks.length+' of 3';$('clear').hidden=false
  $('range').textContent=time(d.start)+' → '+time(d.end)+' · UB'
  const pool=document.createElement('details')
  const line=(parent,tag,text)=>{const n=document.createElement(tag);n.textContent=text;parent.append(n);return n}
@@ -21,7 +21,8 @@ function show(d){
  line(pool,'p','Ranking = 50% Claude probability + 50% weighted analysis. Missing factors receive neutral scores. These estimates are uncalibrated. ✓ means both teams have last-10 and xG data.')
  for(const c of d.comparisons)line(pool,'p',(c.full?'✓ ':'')+c.match+' · '+c.markets.map(([name,r])=>name+' '+r.toFixed(1)).join(' / '))
  $('range').append(pool)
- if(d.count<15)line($('range'),'p','Limited sample. Fewer than 15 fixtures passed checks.')
+ if(d.partial)line($('range'),'p','Search ended early. Showing completed data only.')
+ if(d.mode!=='Quick'&&d.count<15)line($('range'),'p','Limited sample. Fewer than 15 fixtures passed checks.')
  if(d.strict&&d.qualified<15)line($('range'),'p','Strict mode withheld picks. Require 15 complete fixtures. A new search uses paid credits.')
  for(const [i,p] of d.picks.entries()){
  const card=document.createElement('article');$('cards').append(card)
@@ -62,11 +63,11 @@ document.querySelector('form').onsubmit=async e=>{
  let sec=0;$('note').textContent='Checking upcoming fixtures…'
  const timer=setInterval(()=>$('note').textContent='Searching fixtures and team news · '+(++sec)+'s',1000)
  try{
- const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json','x-access':$('pw').value},body:JSON.stringify({strict:$('strict').checked}),signal:AbortSignal.timeout(119000)})
+ const r=await fetch('/api/predict',{method:'POST',headers:{'Content-Type':'application/json','x-access':$('pw').value},body:JSON.stringify({mode:$('mode').value,strict:$('mode').value==='strict'}),signal:AbortSignal.timeout(119000)})
  const d=await r.json().catch(()=>({error:'Server returned HTTP '+r.status+'. Check Vercel deployment logs.'}))
  if(!r.ok||d.error)throw Error(d.error||'Search failed')
- show(d);$('note').textContent=d.picks.length===3?'Three experimental forecasts ready.':d.picks.length+' forecasts available. Review comparison coverage below.'
- try{localStorage.setItem(key,JSON.stringify(d))}catch{}
+ if(d.picks.length)show(d);else $('error').textContent='No new forecasts. '+d.qualified+' qualifying fixtures. Previous results retained.';$('note').textContent=d.picks.length===3?'Three experimental forecasts ready.':d.picks.length+' forecasts available. Review comparison coverage below.'
+ try{if(d.picks.length)localStorage.setItem(key,JSON.stringify(d))}catch{}
  }catch(err){$('error').textContent=err.message;$('note').textContent='Request failed. Any results below are from a previous search.'}
  finally{clearInterval(timer);$('run').disabled=false;$('run').textContent='Request 3 predictions ↗'}
 }

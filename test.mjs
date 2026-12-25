@@ -31,3 +31,16 @@ global.document={getElementById:k=>els[k]??=elem(),createElement:elem,querySelec
 global.localStorage={getItem:()=>null}
 new Function('d',code+'\nshow(d)')(body)
 assert.equal(els.cards.children.length,3)
+global.fetch=async(_,opts)=>{
+ const request=JSON.parse(opts.body)
+ assert.equal(request.tools[0].max_uses,3)
+ assert(!request.messages[0].content.includes('15 to 18'))
+ const events=[{type:'content_block_start',index:0,content_block:{type:'web_search_tool_result',content:[{url}]}},{type:'content_block_start',index:1,content_block:{type:'text',text:''}},{type:'content_block_delta',index:1,delta:{type:'text_delta',text:JSON.stringify(rows[1])+'\n'+JSON.stringify(rows[2])+'\n{"home":'}}]
+ const bytes=new TextEncoder().encode(events.map(ev=>'data: '+JSON.stringify(ev)+'\n\n').join(''))
+ let n=0
+ return new Response(new ReadableStream({pull(c){if(n>=bytes.length)return c.error(new Error('interrupted'));c.enqueue(bytes.slice(n,n+43));n+=43}}))
+}
+await predict({method:'POST',headers:{'content-type':'application/json','x-access':process.env.PAIRFORM_PASSWORD},body:{mode:'quick'}},{setHeader(){},status(){return this},json(x){body=x}})
+assert.equal(body.partial,true)
+assert.equal(body.picks.length,2)
+console.log('Interrupted stream preserved two complete picks')
